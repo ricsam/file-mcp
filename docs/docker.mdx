@@ -1,0 +1,59 @@
+---
+title: "Docker"
+description: "Run file-mcp with Docker or Docker Compose, without Kubernetes."
+---
+
+The Helm chart is the supported way to run file-mcp in production, but the same image runs anywhere containers run. It listens on port 3000, runs as user 1000, and keeps everything under `/data`.
+
+## Docker
+
+```sh
+# Generate the encryption key once and keep it (with your backups)
+openssl rand -base64 32 > file-mcp-encryption-key.txt
+
+docker volume create file-mcp-data
+docker run -d --name file-mcp --restart unless-stopped \
+  -p 3000:3000 -v file-mcp-data:/data \
+  -e BASE_URL=https://files.example.com \
+  -e SETTINGS_ENCRYPTION_KEY="$(cat file-mcp-encryption-key.txt)" \
+  -e SETUP_TOKEN="$(openssl rand -hex 20)" \
+  -e TRUST_PROXY=true \
+  ghcr.io/ricsam/file-mcp:0.1.3
+```
+
+- Put a reverse proxy with TLS in front of port 3000 and follow the [proxy requirements](/installation#tls-proxies-and-client-addresses). For a quick local try, use `-e BASE_URL=http://localhost:3000` and open that address.
+- Read the setup token with `docker inspect file-mcp --format '{{range .Config.Env}}{{println .}}{{end}}' | grep SETUP_TOKEN`, then open `BASE_URL/setup` to create the administrator.
+- All variables are listed under [Configuration](/configuration#environment-variables).
+- Run exactly one container per volume.
+
+## Docker Compose
+
+```yaml compose.yaml
+services:
+  file-mcp:
+    image: ghcr.io/ricsam/file-mcp:0.1.3
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    volumes: ["file-mcp-data:/data"]
+    environment:
+      BASE_URL: https://files.example.com
+      SETTINGS_ENCRYPTION_KEY: ${FILE_MCP_ENCRYPTION_KEY:?set it in .env}
+      SETUP_TOKEN: ${FILE_MCP_SETUP_TOKEN:-}
+      TRUST_PROXY: "true"
+volumes:
+  file-mcp-data:
+```
+
+Keep `FILE_MCP_ENCRYPTION_KEY` (and the setup token for the first start) in a `.env` file next to `compose.yaml`.
+
+## Backups, upgrades and recovery
+
+The commands from [Operations](/operations) work with `docker exec file-mcp …` in place of `kubectl -n file-mcp exec deployment/file-mcp …`, for example the online backup:
+
+```sh
+docker exec file-mcp bun -e "require('bun:sqlite').Database.open('/data/file-mcp.sqlite', { readonly: true }).run(\"VACUUM INTO '/data/backup.sqlite'\")"
+docker exec file-mcp tar -C /data -cf - backup.sqlite blobs > file-mcp-backup.tar
+docker exec file-mcp rm /data/backup.sqlite
+```
+
+To upgrade, take a backup, then start a container from the new image tag with the same volume and environment. Database migrations run when it starts.

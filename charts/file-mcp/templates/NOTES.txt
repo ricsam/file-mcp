@@ -1,0 +1,25 @@
+{{- $baseUrl := include "file-mcp.baseUrl" . -}}
+{{- $secretName := include "file-mcp.secretName" . -}}
+file-mcp {{ .Chart.AppVersion }} is installed as {{ include "file-mcp.fullname" . }} in namespace {{ .Release.Namespace }}.
+
+1. Read the setup claim token:
+
+   kubectl -n {{ .Release.Namespace }} get secret {{ $secretName }} \
+     -o jsonpath='{.data.{{ .Values.secrets.keys.setupToken }}}' | base64 -d; echo
+
+2. Open {{ $baseUrl }}/setup and create the first administrator account with that token.
+
+3. Optional single sign-on: under Administration → Authentication, configure your OIDC
+   provider with the redirect (callback) URL:
+
+   {{ $baseUrl }}/api/auth/oidc/callback
+
+{{- if not .Values.ingress.enabled }}
+
+No Ingress was created. To try it locally:
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "file-mcp.fullname" . }} 3000:{{ .Values.service.port }}
+(BASE_URL must still match the address your browser uses.)
+{{- end }}
+
+Back up the data volume ({{ include "file-mcp.claimName" . }}) together with the Secret {{ $secretName }}:
+the encryption key in it is needed to read stored OIDC settings.

@@ -1,0 +1,29 @@
+---
+title: "Instance settings"
+description: "Group creation, public sharing, upload limits, quotas, version and trash retention, and the audit log."
+---
+
+Instance settings apply to the whole server. Administrators change them under **Administration → Settings**, or with `file-mcp admin settings show` and `file-mcp admin settings set KEY=VALUE …` (a token with the `admin` scope). Changes take effect immediately.
+
+| Setting | Key | Default | What it does |
+| --- | --- | --- | --- |
+| Who can create groups | `groupCreation` | Administrators only | *Administrators only* (`admins`) or *Everyone* (`everyone`). Whoever creates a group becomes its admin. |
+| Allow public links (anyone with the link, no sign-in) | `allowPublicSharing` | On | Off: items marked *Public* are only visible to signed-in users, and nobody can make new items public. Turning it back on restores the existing public links. |
+| List public items on the public page and allow anonymous search | `publicListing` | On | Off: the **Public** page and search work only for signed-in users. Public links keep working. |
+| Default quota for personal spaces | `defaultPersonalQuotaBytes` | Unlimited | Storage per person. Every version of every file counts, including the trash. |
+| Default quota for group spaces | `defaultGroupQuotaBytes` | Unlimited | Storage per group. |
+| Largest file | `maxUploadBytes` | 10 GiB | The largest single file anyone can upload. |
+| Keep versions per file | `maxVersionsPerFile` | Every version | When set, the oldest versions beyond this number are deleted when a new version is added. |
+| Days in trash before deletion | `trashRetentionDays` | 30 | Trashed items are deleted permanently after this many days; `0` keeps them until someone empties the trash. |
+
+In the CLI, sizes are in bytes and `null` means unlimited (or every version), for example `file-mcp admin settings set maxUploadBytes=5368709120 trashRetentionDays=14 defaultGroupQuotaBytes=null`.
+
+## Storage and quotas per space
+
+**Administration → Storage** lists every personal and group space with its usage and quota. Set a quota for one space there to override the default; clear it to return to the default. Uploads that would exceed a quota are refused with a message saying how much space is needed and how much is free.
+
+## Audit log
+
+**Administration → Audit log** (`file-mcp admin audit`) lists security-relevant events, newest first: sign-ins and failed sign-ins, account and role changes, token and app authorizations, group and membership changes, shares, visibility changes, permanent deletions, moves between spaces, setting changes and administrator recoveries. Each entry has the time, who did it, what it affected and the client address. Filter by action, for example `auth.login`.
+
+Administrators manage the server, not its content: they see no one's files unless they are a member of a group or someone shares with them. Adding yourself to a group is recorded in the audit log.

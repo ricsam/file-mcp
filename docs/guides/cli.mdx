@@ -1,0 +1,202 @@
+---
+title: "The file-mcp CLI"
+description: "Upload, download, list, search and manage files, shares and groups from a terminal or a script."
+---
+
+`file-mcp` works with a file-mcp server from a terminal or a script: sign in, upload and download files and folders, list, search, manage versions, trash, shares, visibility and groups, administer the instance, and call the server's MCP tools. It is meant for people and for AI agents alike: every command has `--help`, `--json` output and stable exit codes.
+
+## Install
+
+The CLI is one Node.js script without dependencies (Node ≥ 22.14). Every server offers the version that matches it:
+
+```sh
+curl -fsSLo ~/.local/bin/file-mcp https://files.example.com/downloads/file-mcp.mjs && chmod +x ~/.local/bin/file-mcp
+```
+
+Replace `files.example.com` with your server. The *Connect CLI & MCP* page in the web app shows the command for your server. An npm package (`@ricsam/file-mcp`) is planned.
+
+## Sign in
+
+```sh
+file-mcp auth config --host https://files.example.com
+file-mcp auth login          # prints a URL and code, opens the browser; approve there
+file-mcp whoami
+```
+
+`auth login` uses the device flow: it prints the verification URL and a code on stderr, tries to open the browser (`--no-browser` to skip) and waits for you to approve. The token it receives (scopes `read,write` by default; `--scopes read,write,admin` for administrators; expires after 90 days) is saved for that host. Other ways to sign in:
+
+- `file-mcp auth login --with-token < token.txt`: a personal token created in Settings → Access tokens.
+- `FILE_MCP_TOKEN=fmp_… file-mcp …`: an environment variable, for CI and agents (not saved).
+
+`auth status` shows the host, where the token comes from and who you are; `auth logout` revokes the saved token and forgets it.
+
+**Configuration.** `~/.config/file-mcp/config.json` (the default host) and `hosts.json` (a token per host) are written atomically with mode 0600 in a 0700 directory. `XDG_CONFIG_HOME` or `FILE_MCP_CONFIG_DIR` relocate them. `--host` and `FILE_MCP_HOST` override the configured host; `FILE_MCP_TOKEN` overrides the saved token. Hosts must be `https://` origins (plain `http://` only on localhost/127.0.0.1/[::1]). The CLI never follows redirects with credentials and never prints tokens (except the one `tokens create` makes for you).
+
+## Paths
+
+| Path | Means |
+| --- | --- |
+| `/` | your top level: `/me`, `/groups`, `/shared` |
+| `/me/Docs/report.pdf` (or `~/Docs/report.pdf`) | your personal space |
+| `/groups/<slug>/specs/a.md` | a group's space |
+| `/shared/<label>/…` | inside an item shared with you (labels from `file-mcp shared`) |
+| `id:<uuid>[/sub/path]` | any item by ID, e.g. from search results or `--json` output |
+
+Names are case-insensitive. Quote paths with spaces: `file-mcp ls "/me/My Docs"`.
+
+## Commands
+
+Run `file-mcp --help` for the list and `file-mcp <command> --help` for options.
+
+### Browsing
+
+```sh
+file-mcp ls                       # /me, /groups, /shared
+file-mcp ls -l /groups/design     # type, size, modified, versions, visibility
+file-mcp tree /me/Projects --depth 2
+file-mcp stat /me/report.pdf      # id, size, sha256, version, visibility, access
+file-mcp cat /me/notes.md [--version 3]
+```
+
+### Downloading
+
+```sh
+file-mcp get /me/report.pdf                 # into the current directory
+file-mcp get /me/report.pdf ~/Downloads/    # into a directory, or to a new file name
+file-mcp get /me/report.pdf -               # to stdout
+file-mcp get -r /groups/design/specs ./specs
+file-mcp get --zip /groups/design/specs     # specs.zip
+```
+
+Downloads stream to a temporary file next to the target and are renamed into place; existing files are not overwritten without `--force`. Progress is shown on stderr when it is a terminal.
+
+### Uploading and writing
+
+```sh
+file-mcp put report.pdf /me/Docs                         # keeps the name
+file-mcp put draft.md /me/Docs/final.md -m "Final"       # to a file path, with a version message
+file-mcp put a.txt b.txt c.txt /groups/team/inbox        # several files into a folder
+file-mcp put -r ./site /groups/web/releases              # a directory, recursively
+echo "hello" | file-mcp write /me/notes/hello.txt
+file-mcp write /me/notes/hello.txt --expected-version <VERSION_ID> < new.txt
+file-mcp mkdir -p /me/Projects/2026/q1
+```
+
+When a file exists, `put` adds a new version (`--on-conflict version`, the default); `rename` stores "name (2).ext", `fail` errors, `skip` leaves it. Files larger than the server's `maxSimpleUploadBytes` are sent as resumable chunks (the server's `chunkSize`, below proxy limits such as Cloudflare's 100 MB) and verified with SHA-256. `write --expected-version` fails with exit code 1 when someone else changed the file first.
+
+### Moving, copying, deleting, trash
+
+```sh
+file-mcp mv /me/draft.md /me/Docs/final.md
+file-mcp cp /me/Docs /groups/team                 # copies current versions
+file-mcp rm /me/old.txt /me/tmp                   # to the trash
+file-mcp rm --permanent /me/secret.txt
+file-mcp trash ls [--space /me]
+file-mcp trash restore <ID>
+file-mcp trash rm <ID>
+file-mcp trash empty --space /groups/team
+```
+
+### Versions
+
+```sh
+file-mcp versions ls /me/notes.md
+file-mcp versions get /me/notes.md 2 [DEST|-]
+file-mcp versions restore /me/notes.md 2          # adds version N+1 with version 2's content
+file-mcp versions diff /me/notes.md [FROM] [TO]   # default: previous → current
+```
+
+### Search
+
+```sh
+file-mcp search "quarterly report" --in /groups/finance
+file-mcp search invoice --type file --mime application/pdf --limit 50
+```
+
+Shows the path, size, modification time and a snippet with the matches in `[brackets]` (highlighted on a terminal). Words are AND-ed, the last word is a prefix, `"quoted phrases"` match exactly.
+
+### Sharing and visibility
+
+```sh
+file-mcp share add /me/Docs --user alice@example.com --role editor
+file-mcp share add /me/plan.md --group design --role viewer
+file-mcp share ls /me/Docs
+file-mcp share rm /me/Docs --user alice@example.com      # or --group SLUG, or SHARE_ID
+file-mcp shared                                          # shared with me
+file-mcp visibility /me/Docs/handbook.pdf internal       # private | internal | public
+file-mcp link /me/Docs/handbook.pdf                      # app, public and download URLs
+```
+
+### Groups and users
+
+```sh
+file-mcp groups ls [--all]
+file-mcp groups create "Design Team" --slug design --description "Specs and assets"
+file-mcp groups show design
+file-mcp groups add-member design alice@example.com --role editor
+file-mcp groups set-role design alice@example.com admin
+file-mcp groups remove-member design alice@example.com
+file-mcp groups leave design
+file-mcp groups delete design --confirm design
+file-mcp users search ali
+```
+
+Users are named by email, handle (`alice` or `@alice`) or ID.
+
+### Tokens
+
+```sh
+file-mcp tokens ls
+file-mcp tokens create "CI deploy" --scopes read      # approve in the browser; prints the token once
+file-mcp tokens revoke <ID>
+```
+
+New tokens can only be minted from a browser session, so `tokens create` runs the same device flow as `auth login` and prints the token instead of saving it.
+
+### Administration
+
+Requires an administrator and a token with the `admin` scope (`file-mcp auth login --scopes read,write,admin`).
+
+```sh
+file-mcp admin users ls [--query carol] [--status disabled]
+file-mcp admin users create --name Carol --email carol@example.com [--role admin] [--password-stdin] [--invited]
+file-mcp admin users set-role carol@example.com admin
+file-mcp admin users disable carol@example.com          # and enable
+printf %s "$NEW_PASSWORD" | file-mcp admin users reset-password carol@example.com --must-change-password
+file-mcp admin settings show
+file-mcp admin settings set groupCreation=everyone trashRetentionDays=30 defaultPersonalQuotaBytes=null
+file-mcp admin oidc show
+printf %s "$CLIENT_SECRET" | file-mcp admin oidc set --enabled true --issuer https://accounts.google.com \
+  --client-id 123.apps.googleusercontent.com --client-secret-stdin --display-name "Sign in with Google"
+file-mcp admin oidc test
+file-mcp admin audit [--action user.login]
+```
+
+Secrets (passwords, the OIDC client secret) are read only from stdin, never from arguments.
+
+### MCP tools
+
+```sh
+file-mcp mcp tools                       # what the server's /mcp endpoint offers this token
+file-mcp mcp tools search                # a tool's description and input schema
+file-mcp mcp call search '{"query": "roadmap"}'
+file-mcp mcp call write_file --file args.json      # or --file - for stdin
+```
+
+Each call is one JSON-RPC POST to `/mcp` with your token and is never retried.
+
+## Scripting and agents
+
+- `--json` on any command prints the API's objects (`FileNode`, `WriteResult`, `SearchResults`, … in `shared/types/`) instead of tables; progress and notes go to stderr, so stdout stays parseable.
+- Exit codes: `0` ok, `1` error (not found, conflict, permission, server error), `2` usage (bad arguments or options), `4` authentication (not signed in, invalid or expired token).
+- Use `FILE_MCP_HOST` and `FILE_MCP_TOKEN` to run without a config file, e.g. in CI.
+- Prefer IDs from `--json` output (`id:<uuid>`) when names may change.
+
+```sh
+export FILE_MCP_HOST=https://files.example.com FILE_MCP_TOKEN=fmp_…
+id=$(file-mcp put build.tar.gz /groups/releases --json | jq -r '.uploaded[0].path')
+file-mcp search "TODO" --in /groups/eng --json | jq -r '.hits[].node.vpath'
+file-mcp cat /me/notes.md | head
+```
+
+For agents, the CLI and the MCP endpoint offer the same operations; the CLI is handy where an agent has a shell but no MCP client, or for bulk transfers (directories, large files).

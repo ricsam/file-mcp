@@ -1,0 +1,65 @@
+---
+title: "Quickstart"
+description: "Install file-mcp on a Kubernetes cluster with Helm, create the administrator and upload your first files."
+---
+
+You need a Kubernetes cluster with a default (or named) StorageClass, `kubectl`, and Helm 3. The container image is public; no registry credentials are needed.
+
+## 1. Install the chart
+
+Add the Helm repository:
+
+```sh
+helm repo add file-mcp https://file-mcp-charts.r5d.app
+helm repo update
+```
+
+To try it on your own machine through a port-forward:
+
+```sh
+helm install file-mcp file-mcp/file-mcp --namespace file-mcp --create-namespace \
+  --set baseUrl=http://localhost:3000
+kubectl -n file-mcp rollout status deployment/file-mcp
+kubectl -n file-mcp port-forward svc/file-mcp 3000:80
+```
+
+Or install it on its own hostname, through your ingress controller:
+
+```sh
+helm install file-mcp file-mcp/file-mcp --namespace file-mcp --create-namespace \
+  --set baseUrl=https://files.example.com \
+  --set ingress.enabled=true \
+  --set ingress.className=nginx \
+  --set 'ingress.hosts[0].host=files.example.com' \
+  --set 'ingress.tls[0].secretName=files-example-com-tls' \
+  --set 'ingress.tls[0].hosts[0]=files.example.com'
+```
+
+`baseUrl` must be exactly the address people type into their browser. It is used for links, single sign-on and MCP sign-in.
+
+## 2. Create the administrator
+
+A new installation has no users. The chart generates a one-time **setup token**, so that nobody else can claim your server first:
+
+```sh
+kubectl -n file-mcp get secret file-mcp -o jsonpath='{.data.SETUP_TOKEN}' | base64 -d; echo
+```
+
+Open `baseUrl/setup` (for example `http://localhost:3000/setup`), enter your name, email, a password of at least 10 characters and the setup token. This first account is the instance administrator.
+
+## 3. Use it
+
+- **Upload**: drag files or whole folders onto *My files*, or use **Upload files**.
+- **Share**: select a file or folder and choose **Share…** to add people or groups, or change its general access to *Signed-in users* or *Public*.
+- **Invite people**: under **Administration → Users**, create accounts, or set up [single sign-on](/admin/oidc) so that people sign in with your identity provider.
+- **Connect the CLI and AI agents**: the **Connect CLI & MCP** page (in the account menu) shows the commands for your server. For example, Claude Code:
+
+  ```sh
+  claude mcp add --transport http file-mcp https://files.example.com/mcp
+  ```
+
+## Next steps
+
+- [Installation](/installation): storage, TLS, reverse proxies, secrets and production values.
+- [Operations](/operations): backups, monitoring and storage.
+- [Users, groups and roles](/admin/users-and-groups) and [Files and sharing](/guides/files-and-sharing).

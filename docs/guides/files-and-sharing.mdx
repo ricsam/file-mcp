@@ -1,0 +1,73 @@
+---
+title: "Files and sharing"
+description: "Spaces, uploads, versions, trash, sharing with people and groups, public links, search and who can do what."
+---
+
+## Where files live
+
+| In the sidebar | What it is |
+| --- | --- |
+| **My files** | Your personal space. Nobody else sees it unless you share something. |
+| **Groups** | Each group you belong to has its own space, shared by its members. |
+| **Shared with me** | Files and folders other people shared with you or with one of your groups. |
+| **Recent** | Recently changed files in your spaces and in what is shared with you. |
+| **Public** | Items published with a public link. |
+| **Trash** | Deleted items, until they are deleted permanently. |
+
+## Upload and organize
+
+- **Upload**: drag files or whole folders onto a folder, or use **Upload files**. Large files upload in resumable chunks; the upload panel shows progress and lets you cancel or retry.
+- **Same name**: uploading a file whose name already exists asks what to do: add it as a **new version** of the existing file, **keep both** (the new one becomes `name (2).ext`), or **skip** it. Names are compared without regard to case.
+- **Folders, moving and copying**: **New folder**, and **Rename**, **Move…** and **Copy…** in the **⋯** menu or by right-clicking. Select several items with Ctrl/Cmd or Shift; F2 renames and Delete moves to the trash.
+- **Previews**: images, PDF, audio, video, text and code, and Markdown open in the browser. Files that could run scripts, such as HTML and SVG, are shown as source or downloaded, never run.
+
+## Versions
+
+Every upload to an existing file and every edit adds a version. Open a file and choose **Version history** to:
+
+- download any version, or compare two versions of a text file;
+- **restore** an old version, which adds it again as the newest version, so nothing is lost;
+- edit a version's message; people who manage the space can also delete old versions.
+
+Administrators can limit how many versions are kept ([Instance settings](/admin/settings)).
+
+## Trash
+
+**Move to trash** removes an item and everything in it. The **Trash** page lists what was deleted in the spaces you can edit: **Restore** puts an item back where it was (or in the space's top level if that folder is gone). People who manage the space can also **Delete forever** single items and **Empty trash**. Items are deleted permanently after 30 days, unless your administrator chose otherwise.
+
+## Sharing and general access
+
+Open **Share…** on a file or folder:
+
+- **People and groups with access**: add a person (by name or email) or a group as a **Viewer** or an **Editor**. Sharing a folder covers everything inside it, including files added later. Change or remove access at any time; removing it takes effect immediately.
+- **General access**:
+  - **Private**: only people in the space and those it is shared with.
+  - **Signed-in users**: anyone with an account on this server can view it.
+  - **Public**: anyone with the link can view and download it, without signing in. Your administrator can turn public links off.
+- **Copy link** copies the address for people with access; once an item is public, **Copy public link** copies the address for everyone; **Copy download link** copies a direct download (a zip file for folders).
+
+People you share with find the item under **Shared with me**. They see the shared item and what is inside it, never the folders above it. As editors they can change, add and delete things inside it, but moving the shared item itself, or moving it to the trash, takes access to the folder that contains it.
+
+## Who can do what
+
+| | View and download | Version history | Upload, edit, rename, move, trash | Share, change general access, delete forever |
+| --- | --- | --- | --- | --- |
+| Owner of a personal space, group **admin** | Yes | Yes | Yes | Yes |
+| Group **editor**, shared as **Editor** | Yes | Yes | Yes | No |
+| Group **viewer**, shared as **Viewer** | Yes | Yes | No | No |
+| Anyone signed in (*Signed-in users*) | Yes | No | No | No |
+| Anyone with the link (*Public*) | Yes | No | No | No |
+
+Instance administrators manage the server but have no access to files beyond these rules.
+
+## Groups
+
+**Groups** lists your groups. A group admin adds people and gives them a role (**admin**, **editor** or **viewer**) on the group's **Members** tab, and can rename the group. A group always keeps at least one admin. Any member can leave a group. Whether everyone or only administrators may create groups is an [instance setting](/admin/settings).
+
+## Search
+
+Search from the box at the top (Ctrl/Cmd+K or `/`). It finds words in file and folder names, in the contents of text, code, PDF, Word, Excel, PowerPoint and OpenDocument files, and in the names of folders you can see. The last word matches as a beginning (`rep` finds `report`); put phrases in quotes. Filter by space, type and date on the search page. You only ever find what you are allowed to see.
+
+## Working from a terminal or an AI agent
+
+Everything here is also available from the [CLI](/guides/cli) and to AI agents through [MCP](/guides/mcp), with exactly the same permissions.

@@ -1,0 +1,66 @@
+name: Publish CLI to npm
+
+# Manual only until npm trusted publishing is configured for @ricsam/file-mcp
+# (npmjs.com → package settings → Trusted publisher: GitHub Actions, ricsam/file-mcp, publish-npm.yml).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-npm
+  # Do not interrupt an admitted npm publish; newer runs recheck the registry.
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'ricsam/file-mcp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Install a trusted-publishing-capable npm
+        # OIDC trusted publishing requires npm >= 11.5.1.
+        run: |
+          npm install --global npm@11.13.0
+          node -e 'const v=require("node:child_process").execFileSync("npm",["--version"],{encoding:"utf8"}).trim().split(".").map(Number);if(v[0]<11||(v[0]===11&&(v[1]<5||(v[1]===5&&v[2]<1))))throw new Error("npm >=11.5.1 is required for trusted publishing")'
+      - name: Check whether this CLI version is already published
+        id: version
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, appendFileSync } from 'node:fs';
+          const { name, version } = JSON.parse(readFileSync('cli/package.json', 'utf8'));
+          if (name !== '@ricsam/file-mcp' || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected a stable @ricsam/file-mcp version');
+          const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(15000), redirect: 'error' });
+          if (!response.ok && response.status !== 404) throw new Error(`Registry check failed: HTTP ${response.status}`);
+          const metadata = response.ok ? await response.json() : {};
+          const exists = Object.hasOwn(metadata.versions || {}, version);
+          appendFileSync(process.env.GITHUB_OUTPUT, `publish=${!exists}\n`);
+          console.log(exists ? `${name}@${version} already published; skipping.` : `Publishing ${name}@${version}`);
+          NODE
+      - name: Install dependencies
+        if: steps.version.outputs.publish == 'true'
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        if: steps.version.outputs.publish == 'true'
+        run: bun run typecheck
+      - name: Build npm package
+        if: steps.version.outputs.publish == 'true'
+        run: bun run build:cli:npm
+      - name: Publish using npm trusted publishing
+        if: steps.version.outputs.publish == 'true'
+        working-directory: cli
+        # No token secret: npm exchanges GitHub's OIDC identity. No --provenance: npm rejects it
+        # from private repositories and adds it automatically from public ones.
+        run: npm publish --access public --ignore-scripts

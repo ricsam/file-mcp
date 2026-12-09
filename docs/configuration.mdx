@@ -1,0 +1,79 @@
+---
+title: "Configuration"
+description: "Every Helm chart value and container environment variable, and where the runtime settings live."
+---
+
+file-mcp is configured in three places:
+
+1. **Helm values** (this page): how the server is deployed: address, storage, secrets, ingress, resources.
+2. **Instance settings** in the web app (**Administration → Settings**): group creation, public sharing, upload limits, quotas, trash and version retention. See [Instance settings](/admin/settings).
+3. **Single sign-on** in the web app (**Administration → Authentication**). See [Single sign-on](/admin/oidc).
+
+Changing Helm values with `helm upgrade` restarts the pod when the configuration or the Secret changes (brief downtime, see [Upgrades](/upgrades)). Instance and sign-on settings take effect immediately, without a restart.
+
+## Chart values
+
+| Value | Default | Description |
+| --- | --- | --- |
+| `baseUrl` | (required) | The public origin, e.g. `https://files.example.com`: scheme and host, no path. Must be `https` unless it is `localhost`. Used for links, single sign-on and MCP OAuth. |
+| `image.repository` | `ghcr.io/ricsam/file-mcp` | |
+| `image.tag` | chart `appVersion` | Pin a different application version only if you know it matches the chart. |
+| `image.pullPolicy` | `IfNotPresent` | |
+| `imagePullSecrets` | `[]` | Only needed for a private mirror; the image is public. |
+| `nameOverride`, `fullnameOverride` | `""` | Override resource names. |
+| `secrets.existingSecret` | `""` | Use your own Secret instead of the generated one ([Secrets](/installation#secrets)). |
+| `secrets.keys.encryptionKey` | `SETTINGS_ENCRYPTION_KEY` | Key in the Secret holding the encryption key: base64 of 32 bytes. |
+| `secrets.keys.setupToken` | `SETUP_TOKEN` | Key in the Secret holding the setup token (optional). |
+| `secrets.keep` | `true` | Generated Secret only: keep it on `helm uninstall`. |
+| `secrets.generateSetupToken` | `true` | Generated Secret only: generate a setup token. Without one, anyone who reaches `/setup` first becomes the administrator. |
+| `config.uploadChunkBytes` | `16777216` (16 MiB) | Chunk size for resumable uploads (1 MiB to 512 MiB). |
+| `config.maxSimpleUploadBytes` | `67108864` (64 MiB) | Files up to this size upload in a single request; larger files use resumable chunks (1 MiB to 4 GiB). Your proxy must accept requests of this size plus 1 MiB. |
+| `config.trustProxy` | `true` | Trust `X-Forwarded-For` for client addresses: `true` = one proxy (the ingress), a number = that many proxies, `false` = never ([details](/installation#tls-proxies-and-client-addresses)). |
+| `extraEnv` | `[]` | Extra environment variables for the container (Kubernetes `EnvVar` list). |
+| `service.type` / `service.port` | `ClusterIP` / `80` | |
+| `ingress.enabled` | `false` | Create an Ingress. Requires at least one host. |
+| `ingress.className` | `""` | IngressClass, e.g. `nginx` or `traefik`. Empty uses the cluster default. |
+| `ingress.annotations` | `{}` | For example cert-manager or proxy body size and timeout annotations. |
+| `ingress.hosts` | `[]` | `[{host, paths}]`; `paths` defaults to `/` with `pathType: Prefix`. |
+| `ingress.tls` | `[]` | Standard Ingress TLS entries (`secretName`, `hosts`). |
+| `persistence.existingClaim` | `""` | Use an existing PersistentVolumeClaim instead of creating one. |
+| `persistence.size` | `20Gi` | Size of the data volume. Can be increased later if the StorageClass allows expansion. |
+| `persistence.storageClass` | `""` | Empty uses the cluster default. Set it explicitly on clusters with several default classes. |
+| `persistence.accessMode` | `ReadWriteOnce` | |
+| `persistence.annotations` | `{}` | |
+| `persistence.keep` | `true` | Keep the volume on `helm uninstall`. |
+| `networkPolicy.enabled` | `false` | Allow incoming connections only on the HTTP port, from `networkPolicy.ingressFrom`. |
+| `networkPolicy.ingressFrom` | `[]` | `NetworkPolicyPeer` list; empty allows all sources. |
+| `networkPolicy.egress` | `[]` | When set, also restricts outgoing traffic to these rules. Keep DNS and HTTPS to your identity provider. |
+| `resources` | requests 50m CPU, 128Mi; limit 1Gi memory | Raise the memory limit for many parallel uploads or large PDF and Office files being indexed. |
+| `nodeSelector`, `tolerations`, `affinity` | | Standard scheduling settings. |
+| `podAnnotations`, `podLabels` | `{}` | |
+| `podSecurityContext` | non-root, uid/gid 1000, `fsGroup: 1000`, `RuntimeDefault` seccomp | |
+| `securityContext` | no privilege escalation, read-only root filesystem, all capabilities dropped | |
+| `probes.liveness`, `probes.readiness` | | Timings of the `/healthz` and `/readyz` probes. |
+
+The chart runs exactly one replica on purpose: the database and file contents live on one ReadWriteOnce volume. Never run two pods against the same volume.
+
+## Environment variables
+
+The chart sets these from the values above. When you run the container yourself ([Docker](/docker)), set them directly.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `BASE_URL` | required in production | The public origin (see `baseUrl`). |
+| `SETTINGS_ENCRYPTION_KEY` | required in production | Base64 of 32 random bytes (`openssl rand -base64 32`). Never change or lose it. |
+| `SETUP_TOKEN` | unset | When set, creating the first administrator at `/setup` requires it. |
+| `DATA_DIR` | `/data` in the image | Where the database and file contents are stored. |
+| `HOST` / `PORT` | `0.0.0.0` / `3000` | Listen address. |
+| `NODE_ENV` | `production` in the image | |
+| `TRUST_PROXY` | `false` (`true` in the chart) | `true`, `false` or a number of trusted proxies (see `config.trustProxy`). |
+| `UPLOAD_CHUNK_BYTES` | `16777216` | See `config.uploadChunkBytes`. |
+| `MAX_SIMPLE_UPLOAD_BYTES` | `67108864` | See `config.maxSimpleUploadBytes`. |
+| `ALLOW_INSECURE_LOCALHOST_OIDC` | `false` in production | Allow an `http://localhost` identity provider (local testing only). |
+
+## Health endpoints
+
+| Path | Meaning |
+| --- | --- |
+| `/healthz` | The process is up (liveness). |
+| `/readyz` | The database answers; returns the running version (readiness). |

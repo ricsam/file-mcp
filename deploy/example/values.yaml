@@ -1,0 +1,20 @@
+# Example production values:
+#   helm repo add file-mcp https://file-mcp-charts.r5d.app
+#   helm upgrade --install file-mcp file-mcp/file-mcp --version 0.1.5 -f values.yaml
+baseUrl: https://files.example.com
+# The image ghcr.io/ricsam/file-mcp is public; set imagePullSecrets only for a private mirror.
+persistence:
+  # Your cluster's StorageClass for the data volume (ReadWriteOnce); empty uses the cluster default.
+  storageClass: ""
+  size: 50Gi
+ingress:
+  enabled: true
+  className: traefik
+  hosts:
+    - host: files.example.com
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 2Gi

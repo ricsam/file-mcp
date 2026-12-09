@@ -1,0 +1,42 @@
+---
+title: "file-mcp"
+description: "Self-hosted file storage with groups, sharing, version history, full-text search and an MCP server for AI agents."
+---
+
+file-mcp is file storage you run yourself, built for teams and for the AI agents that work with them. People use the web app, scripts use the CLI, and agents connect through the built-in [MCP](https://modelcontextprotocol.io) server. All three see exactly the same files, with the same permissions.
+
+It runs as a single container with one persistent volume, installed with a Helm chart.
+
+## What it does
+
+- **Spaces and groups**: everyone has private files; every group has its own space, with administrators, editors and viewers.
+- **Sharing**: share a file or folder with people or groups as viewers or editors. Make it visible to everyone signed in, or publish it with a public link.
+- **Version history**: every upload or edit adds a version. Compare versions, download old ones and restore them.
+- **Search**: full-text search across names and contents (text, code, PDF and Office documents), limited to what the person searching may see.
+- **AI agents**: Claude, Cursor, Octomerge and other MCP clients sign in with OAuth (or a personal token) and act with the permissions of the person who connected them.
+- **CLI**: upload, download, search and manage files, shares and groups from a terminal or a script.
+- **Administration**: the first account is the administrator. Administrators configure single sign-on (any OpenID Connect provider), manage users and groups, and set quotas and limits.
+
+## How access works
+
+| Who | What they get |
+| --- | --- |
+| Owner of a personal space | Everything in it |
+| Group **admin** | Everything in the group's space, plus managing the group's members |
+| Group **editor** | Read and change files in the group's space |
+| Group **viewer** | Read files and their history in the group's space |
+| Someone a file or folder is **shared** with | Viewer or editor access to it and everything inside it |
+| Anyone **signed in** | View items whose visibility is *Signed-in users* |
+| **Anyone** with the link | View items whose visibility is *Public* |
+
+Instance administrators manage the server, its users and groups. They get no access to anyone's files unless they are a member of a group or someone shares with them. See [Files and sharing](/guides/files-and-sharing) for details.
+
+## Where to start
+
+| You want to | Read |
+| --- | --- |
+| Try it on a Kubernetes cluster in a few minutes | [Quickstart](/quickstart) |
+| Install it for real | [Installation](/installation), then [Configuration](/configuration) |
+| Keep it running | [Operations](/operations) (backups, monitoring, storage), [Upgrades](/upgrades), [Troubleshooting](/troubleshooting) |
+| Set up sign-in and people | [Users, groups and roles](/admin/users-and-groups), [Single sign-on](/admin/oidc), [Instance settings](/admin/settings) |
+| Use it | [Files and sharing](/guides/files-and-sharing), [CLI](/guides/cli), [Connect an AI agent](/guides/mcp) |

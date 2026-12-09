@@ -1,0 +1,54 @@
+---
+title: "Release notes"
+description: "Versions of the file-mcp Helm chart and application, with upgrade notes."
+---
+
+Each chart version runs the application version in its `appVersion`. Upgrade notes call out database migrations: after a version with a migration, rolling back requires restoring a backup (see [Upgrades](/upgrades#roll-back)).
+
+| Chart | Application | Released |
+| --- | --- | --- |
+| 0.1.5 | 0.1.3 | 2026-11-23 |
+| 0.1.4 | 0.1.2 | 2026-11-19 |
+| 0.1.3 | 0.1.1 | 2026-11-17 |
+| 0.1.2 | 0.1.0 | 2026-11-17 |
+| 0.1.1 | 0.1.0 | 2026-11-17 |
+| 0.1.0 | 0.1.0 | 2026-11-17 |
+
+## 0.1.3 (chart 0.1.5)
+
+- **Security update; upgrade promptly.** The image runs on Bun 1.4.5, which updates its TLS library (BoringSSL), DNS resolver (c-ares), HTTP/1.1 parser (llhttp), HTTP/3 ([GHSA-p268-p2w7-qr8x](https://github.com/oven-sh/bun/security/advisories/GHSA-p268-p2w7-qr8x)) and SQLite (3.54). The base image is now pinned by digest.
+- No other changes, no database migration: rolling back to chart 0.1.4 needs no restore, but brings back the older runtime.
+
+## 0.1.2 (chart 0.1.4)
+
+- **Security update; upgrade promptly.** The image runs on Bun 1.4.4. Earlier Bun versions bundle a brotli decoder with an out-of-bounds write ([CVE-2026-111497](https://github.com/oven-sh/bun/security/advisories/GHSA-663w-cv8g-jj2p)) that a server can trigger with a compressed response, for example the single sign-on provider that file-mcp contacts. Bun 1.4.4 also stops trusting compromised eMudhra (emSign) intermediate certificate authorities ([GHSA-26q8-h657-pf84](https://github.com/oven-sh/bun/security/advisories/GHSA-26q8-h657-pf84)).
+- No other changes, no database migration: rolling back to chart 0.1.3 needs no restore, but brings back the vulnerable runtime.
+
+## 0.1.1 (chart 0.1.3)
+
+- The **Connect CLI & MCP** page shows CLI installation steps that work: download the CLI from your server, then `file-mcp auth config --host …` and `file-mcp auth login`. It no longer offers an npm package that has not been published yet.
+- The chart README links to this manual.
+- No database migration: rolling back to chart 0.1.2 needs no restore.
+
+## Chart 0.1.2
+
+- A chart upgrade that changes nothing about the pod no longer restarts it. Upgrading from 0.1.0 or 0.1.1 restarts the pod once.
+- The chart README links to this manual and shows how to back up.
+- No application change, no database migration.
+
+## Chart 0.1.1
+
+- The chart README and values point to the public Helm repository and the public container image. No change to the installed resources, no database migration.
+
+## 0.1.0
+
+The first release.
+
+- Personal spaces, groups with admin, editor and viewer roles, sharing with people and groups, and *Signed-in users* and *Public* visibility with public links.
+- Version history with comparison and restore; trash with retention.
+- Full-text search over names and contents (text, code, PDF, Word, Excel, PowerPoint, OpenDocument), filtered by permissions.
+- Resumable uploads for large files, folder upload, previews for images, PDF, audio, video, text and Markdown.
+- Single sign-on with any OpenID Connect provider, local accounts, personal access tokens, and CLI sign-in through the browser.
+- MCP server with 29 tools and OAuth 2.1 for MCP clients (dynamic client registration, PKCE, read-only consent).
+- The `file-mcp` CLI, served by every instance at `/downloads/file-mcp.mjs`.
+- Helm chart with generated secrets, a setup token for the first administrator, and kept volumes and Secrets on uninstall.

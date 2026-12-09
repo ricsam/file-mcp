@@ -1,0 +1,113 @@
+---
+title: "Users, groups and roles"
+description: "Create accounts, invite people for single sign-on, organize groups and recover administrator access."
+---
+
+Administration lives under **Administration** in the web app (`/admin`); everything here is also available from the [CLI](/guides/cli) (`file-mcp admin …`, `file-mcp groups …`) and the HTTP API.
+
+## Roles in one minute
+
+| | Instance role | Group role |
+| --- | --- | --- |
+| **admin** | Manages users, groups, sign-in (OIDC), settings, spaces and the audit log. Has **no implicit access to anybody's files**. | Manages the group's members and settings, and has full control of the group's files (sharing, visibility, permanent deletion). |
+| **user / editor** | A regular account: its own private files, groups it belongs to, shares it receives. | Reads and writes the group's files. |
+| **viewer** | | Reads the group's files. |
+
+An instance administrator who needs a group's files can add themselves to the group; that is possible, visible to the group's members and recorded in the audit log (`group.member.add`).
+
+## The first administrator
+
+A new server has no users. Open `BASE_URL/setup` and create the first account; it becomes an **instance administrator**, and is signed in. When the server runs with a `SETUP_TOKEN` (the Helm chart generates one; see [Installation](/installation#claim-the-administrator-account)) the page also asks for that claim token, so that nobody who finds a fresh server on the network can claim it first. Setup works exactly once, even when two people submit at the same moment. Passwords have at least 10 characters. Wrong claim tokens are rate limited (10 per 15 minutes per client address).
+
+## Users
+
+**Administration → Users** lists everybody (search by name, handle or email; filter by status).
+
+### Statuses
+
+| Status | Meaning |
+| --- | --- |
+| `active` | Can sign in (password and/or SSO). |
+| `invited` | Pre-provisioned by an administrator, **cannot sign in yet**. The first SSO sign-in with the same *verified* email claims the account and makes it active. |
+| `disabled` | Cannot sign in. Sessions are ended at once and API tokens stop working. Files and memberships stay. |
+
+### Creating users
+
+- **With a password** (`file-mcp admin users create --name Carol --email carol@example.com --password-stdin`): an active account. By default Carol **must change the password** at her first sign-in, because you know it: until she does, her browser session can only open the "choose a new password" screen. Untick the option to allow keeping it.
+- **Without a password**, or "invite" (`--invited`): an `invited` account for single sign-on, see [below](#inviting-people-to-sign-in-with-sso).
+- Emails are unique, whatever the case. A user's handle (used in `@mentions` and pickers) is derived from the email and made unique.
+
+### Changing users
+
+- **Role**: promote or demote between `admin` and `user`. The server refuses to leave **no active administrator** (HTTP 409), so make a second administrator first.
+- **Disable / enable**: you cannot disable yourself. Enabling an account that has neither a password nor a linked SSO identity turns it back into an invitation, as there would be no way for it to sign in.
+- **Reset a password**: sets a new one (default: must be changed at next sign-in), ends all of the person's sessions, and turns an invitation into a regular account. Give the new password to the person over a trusted channel.
+- **Sign out everywhere**: ends every browser session (their API tokens keep working; disable the account to stop those too).
+- **Rename**: the person can rename themselves under *Settings*.
+
+People can change their own password under *Settings* (they need the current one unless an administrator reset it; changing it signs out their other sessions).
+
+### Inviting people to sign in with SSO
+
+With [single sign-on](/admin/oidc) configured, an administrator can create `invited` accounts ahead of time, optionally with a role, and add them to groups. When the person first signs in through the provider with that email address (and the provider says it is verified), the account is claimed: it keeps its name, role and group memberships and is linked to the provider's identity from then on. Invitations work whether or not "allow signup" is on. Without invitations, "allow signup" decides whether strangers who can sign in at the provider get an account.
+
+### The directory
+
+Every signed-in user can search all **active and invited** users by name, handle or email (to share a folder, or to add someone to a group). If your organization must keep addresses private, do not run a shared instance with outsiders.
+
+### Lost administrator access
+
+Local passwords are the safety net when SSO is broken. If nobody can sign in as an administrator, run on the server (Kubernetes: `kubectl exec -it deploy/file-mcp -- …`):
+
+```sh
+bun server/auth/recover-admin.ts you@example.com
+```
+
+It makes that email an active administrator (creating the account if needed), prints a random temporary password **once** and ends the account's sessions; the password must be replaced at the next sign-in. The command needs the server's environment (`DATA_DIR`, `BASE_URL`, `SETTINGS_ENCRYPTION_KEY`), which a shell inside the container has. The recovery is recorded in the audit log as `user.recover`.
+
+## Groups
+
+A group has its own **space** (files that belong to the group, not to any person), a name, a short **slug** (`design` for `/groups/design/…` paths in the CLI and MCP tools) and a description.
+
+- **Who may create groups** is an instance setting: *administrators only* (the default) or *everyone*. The creator becomes the group's first admin. **Administration → Settings → Group creation**.
+- **Slugs**: 2–50 lowercase letters, digits and single dashes, starting and ending with a letter or digit; `me`, `groups`, `shared`, `id`, `public`, `admin`, `api`, `new` and `settings` are reserved, and so is anything that looks like an ID. Derived from the name when left out (`Design Team!` → `design-team`, then `design-team-2`, …). Changing a slug changes the `/groups/<slug>` paths people use.
+- **Members** have one role each: `admin`, `editor` or `viewer`. Group admins and instance administrators add people (active or invited users), change roles and remove members. Anyone may **leave** a group.
+- **The last group admin** cannot be removed, demoted or leave, so that a group never ends up without someone who can manage it. Instance administrators may override this (they can always manage any group).
+- **Seeing groups**: members see their groups; instance administrators see all (`?all=1`, the *Administration → Groups* page). A group you may not see simply does not exist for you (404).
+- **Deleting a group** is for instance administrators only and permanently deletes the group, its space, **all files, versions and shares in it** and unfinished uploads. You must type the group's slug to confirm. The file contents on disk are reclaimed by the background garbage collector shortly after (files that other versions still use are kept). There is no undo: restore from a backup.
+
+## API tokens and the CLI
+
+- **Personal tokens** (*Settings → Access tokens*): created in a signed-in browser session, with a name, scopes (`read`; `write`, which includes `read`; `admin` for administrators only) and an expiry (1–365 days, or none). The secret (`fmp_…`) is shown **once**; only a hash is stored. A user may hold 100 active tokens. Tokens cannot create more tokens.
+- **CLI sign-in** (`file-mcp auth login`) uses a device flow: the CLI shows a code and a link; the person opens it signed in, checks the name and scopes and approves. The CLI then receives a 90-day token. Approving is only possible from a browser session. A request grants at most what the approver may hold (`admin` needs an administrator) and expires after 10 minutes.
+- **Revoking**: *Settings → Access tokens*, `file-mcp tokens revoke`, or `DELETE /api/me/tokens/:id`. A token can always revoke itself (`file-mcp auth logout`). Disabling the user stops all their tokens.
+- Tokens issued to AI clients through OAuth (the MCP consent screen) appear in the same list with the client's name; apps can be reviewed and revoked under *Settings → Apps*.
+
+## Sessions, rate limits and CSRF
+
+- Browser sessions last 30 days **since last use** and are tied to a random cookie (`fm_session`; only its hash is stored). A person keeps at most 50 sessions. Cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when `BASE_URL` is https.
+- State-changing requests from a browser must come from the application's own origin (`Origin` equals `BASE_URL`), which blocks cross-site request forgery. API tokens carry no ambient credentials and are exempt.
+- Sign-in is **rate limited** by client address and by email address (failed attempts only), and every failure gets the same answer, whether the account exists or not. Behind a reverse proxy set `TRUST_PROXY=true`, or all visitors share the proxy's address and its limit. Setup, CLI sign-in and SSO sign-in starts are rate limited as well.
+- Expired sessions, device requests and long-dead tokens are cleaned up in the background.
+
+## Settings that belong to administration
+
+**Administration → Settings** (`file-mcp admin settings`): who may create groups, whether items can be made public and whether public items are listed anonymously, trash retention, default storage quotas for personal and group spaces, the largest single file and how many versions to keep per file. Changing them is audited as `settings.update` with the old and new values.
+
+## Audit log
+
+**Administration → Audit log** (`file-mcp admin audit [--action user]`, `GET /api/admin/audit`) lists security-relevant events, newest first, with who did it (or no one, for failed sign-ins), the target, details and the client address. Filter by an action or by its prefix (`user` shows every `user.*` event). It never contains passwords, tokens or secrets. The auth module records:
+
+| Action | When |
+| --- | --- |
+| `setup.complete` | The first administrator was created. |
+| `auth.login`, `auth.login_failed` | A sign-in succeeded (`method`: `password` or `oidc`) or failed (with the reason, e.g. `wrong_password`, `unknown_account`, `account_disabled`, `account_exists`). Failed password sign-ins do not store the typed address. |
+| `oidc.update` | The OIDC settings changed (the secret as `set`, `cleared` or `unchanged`, never its value). |
+| `user.create`, `user.claim` | An account was created (by an administrator or by SSO signup), or an invitation was claimed. |
+| `user.update`, `user.role`, `user.status` | A name, role or status was changed (also: SSO promotion through admin groups). |
+| `user.password_reset`, `user.password_change`, `user.sessions_revoked`, `user.recover` | Password resets by an administrator, by the person, forced sign-outs, and the recovery command. |
+| `token.create`, `token.revoke`, `device.approve`, `device.deny` | Token and CLI sign-in events. |
+| `group.create`, `group.update`, `group.delete`, `group.member.add`, `group.member.update`, `group.member.remove` | Group and membership changes. |
+| `settings.update` | Instance settings changed. |
+
+The files module records its own events (sharing, visibility, permanent deletion, …) in the same log.

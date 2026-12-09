@@ -1,0 +1,54 @@
+---
+title: "Troubleshooting"
+description: "Common problems when installing and running file-mcp, and how to fix them."
+---
+
+Start with the pod's status, events and logs:
+
+```sh
+kubectl -n file-mcp get pods,pvc
+kubectl -n file-mcp describe pod -l app.kubernetes.io/instance=file-mcp
+kubectl -n file-mcp logs deployment/file-mcp
+```
+
+## Installing
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `helm install` fails: `baseUrl is required` or `baseUrl must be an http(s) origin without path, query or credentials` | Set `baseUrl` to the public origin only, for example `https://files.example.com` (no `/path`, no trailing parts). |
+| `helm install` fails: `ingress.hosts must list at least one host` | With `ingress.enabled: true`, add at least one `ingress.hosts[].host`. |
+| The pod stays `Pending` | Usually the volume: `kubectl -n file-mcp describe pvc file-mcp`. Without a default StorageClass, set `persistence.storageClass`. |
+| The pod restarts; the log says `BASE_URL must use https in production` | Use an `https` `baseUrl` (only `localhost` may use `http`). |
+| The log says `SETTINGS_ENCRYPTION_KEY must be base64 for exactly 32 bytes` | Your own Secret (`secrets.existingSecret`) has a wrong key. Generate one with `openssl rand -base64 32`. |
+| `/setup` asks for a claim token | That is the setup token: `kubectl -n file-mcp get secret file-mcp -o jsonpath='{.data.SETUP_TOKEN}' \| base64 -d`. |
+| Every render with Argo CD (or `helm template`) produces new keys | Those tools can't read the existing Secret. Use [`secrets.existingSecret`](/installation#secrets). |
+
+## Using it through a proxy
+
+| Symptom | Cause and fix |
+| --- | --- |
+| Uploads fail with **413 Request Entity Too Large** | The proxy limits request size. Allow at least 65 MiB (ingress-nginx: `nginx.ingress.kubernetes.io/proxy-body-size: "100m"`), or lower `config.maxSimpleUploadBytes`. |
+| Large uploads or downloads break off | Raise the proxy's read and send timeouts to several minutes and turn off request buffering. |
+| Links, single sign-on or MCP sign-in point to the wrong address | `baseUrl` must be exactly the address in the browser, including `https` and any port. |
+| Many people are told "Too many attempts" at once, or the audit log shows only the proxy's address | Client addresses come from `X-Forwarded-For` only when `config.trustProxy` is set. Behind a CDN and an ingress, set it to `2`. |
+| The CLI reports `Server redirect refused` | The CLI never follows redirects with your token. Configure the exact `https` address: `file-mcp auth config --host https://files.example.com`. |
+| An MCP client can't connect or keeps asking to sign in | It needs the `https` URL `https://files.example.com/mcp`, and the proxy must pass the `Authorization` header through. See [Connect an AI agent](/guides/mcp). |
+
+## Sign-in
+
+| Symptom | Cause and fix |
+| --- | --- |
+| The identity provider reports a redirect URI mismatch | Register exactly `baseUrl/api/auth/oidc/callback` with the provider. |
+| "Sign-in failed" messages after single sign-on | See [Single sign-on](/admin/oidc): the message names the reason, such as an unverified email, a domain that is not allowed, or signup being off. |
+| Nobody can sign in as an administrator | [Recover administrator access](/operations#recover-administrator-access). |
+| Single sign-on stopped working after a restore | The restore used a different encryption key, so the stored client secret can't be read. Enter the client secret again under **Administration → Authentication**. |
+
+## Files and search
+
+| Symptom | Cause and fix |
+| --- | --- |
+| A new file isn't found by search yet | Contents are indexed in the background, usually within seconds. Large PDFs and Office documents take longer. |
+| A word isn't found | Search matches whole words and word beginnings, not the middle of words. Old `.doc`, `.xls` and `.ppt` files are found by name only. |
+| Uploads fail with "Storage quota exceeded" | The space reached its quota: **Administration → Storage**, or delete old versions and empty the trash. |
+| Uploads fail because the volume is full | [Expand the volume](/operations#expand-the-volume). |
+| An HTML or SVG file shows its source instead of rendering | By design: files that could run scripts are never rendered on the file-mcp address. Download them to open them. |

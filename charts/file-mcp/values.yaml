@@ -1,0 +1,113 @@
+# Browser-visible origin, e.g. https://files.example.com (required, https unless localhost).
+baseUrl: ""
+
+image:
+  repository: ghcr.io/ricsam/file-mcp
+  # Defaults to the chart appVersion (CI publishes that tag from the matching v* git tag).
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# The image is public; set pull secrets only for a private mirror, e.g. [{name: my-registry}].
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+secrets:
+  # Name of an existing Secret holding the keys below. When empty the chart creates
+  # a Secret with a random encryption key and setup token once and keeps them across
+  # upgrades (and, with keep: true, across uninstall).
+  existingSecret: ""
+  keys:
+    encryptionKey: SETTINGS_ENCRYPTION_KEY
+    setupToken: SETUP_TOKEN
+  # Generated Secret only: annotate with helm.sh/resource-policy: keep.
+  keep: true
+  # Generated Secret only: also generate a setup claim token (required to create the first admin).
+  generateSetupToken: true
+
+config:
+  # Resumable upload chunk size (bytes). 16 MiB stays under 100 MB proxy limits.
+  uploadChunkBytes: 16777216
+  # Largest single-request upload (bytes).
+  maxSimpleUploadBytes: 67108864
+  # Trust X-Forwarded-For (only behind a trusted reverse proxy / ingress).
+  trustProxy: true
+
+# Extra container env entries (list of EnvVar).
+extraEnv: []
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  #  - host: files.example.com
+  #    paths:
+  #      - path: /
+  #        pathType: Prefix
+  tls: []
+  #  - secretName: files-tls
+  #    hosts: [files.example.com]
+
+persistence:
+  # Use an existing PVC instead of creating one.
+  existingClaim: ""
+  size: 20Gi
+  # Empty uses the cluster default. Name it explicitly on clusters with several
+  # default storage classes.
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  annotations: {}
+  # Annotate the created PVC with helm.sh/resource-policy: keep.
+  keep: true
+
+networkPolicy:
+  enabled: false
+  # Ingress peers allowed to reach the pod (NetworkPolicyPeer list). Empty allows all sources.
+  ingressFrom: []
+  # Restrict egress? OIDC discovery and MCP need outbound HTTPS, so egress is open by default.
+  egress: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 1Gi
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+probes:
+  liveness:
+    initialDelaySeconds: 10
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    initialDelaySeconds: 3
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3

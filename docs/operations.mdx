@@ -1,0 +1,175 @@
+---
+title: "Operations"
+description: "Monitor file-mcp, back it up and restore it, manage storage, recover administrator access and uninstall."
+---
+
+The examples assume the release `file-mcp` in the namespace `file-mcp`.
+
+## Health and logs
+
+```sh
+kubectl -n file-mcp get pods,pvc
+kubectl -n file-mcp logs deployment/file-mcp
+curl https://files.example.com/readyz      # {"ok":true,"version":"0.1.3"}
+```
+
+- `/healthz` answers while the process runs (liveness probe); `/readyz` also checks the database (readiness probe).
+- The server logs its version and address at startup, and warnings, for example when a single sign-on provider cannot be reached. It never logs passwords, tokens or file contents.
+- Security-relevant events (sign-ins, user, group and sharing changes, settings, permanent deletions) are in **Administration → Audit log**.
+- Search indexing, trash purging and cleanup of unused file data run inside the pod; there are no CronJobs to manage.
+
+## Backups
+
+Back up two things together:
+
+1. **The data volume**: the database `file-mcp.sqlite` and the file contents in `blobs/`. In-progress uploads (`uploads/`) and temporary files (`tmp/`) are not needed.
+2. **The encryption key** from the Secret. Without it, stored secrets such as the single sign-on client secret cannot be read after a restore.
+
+Backups contain every file in the system: store them encrypted and with restricted access.
+
+### Online backup (no downtime)
+
+```sh
+# 1. A consistent snapshot of the database, written next to it on the volume
+kubectl -n file-mcp exec deployment/file-mcp -- bun -e "require('bun:sqlite').Database.open('/data/file-mcp.sqlite', { readonly: true }).run(\"VACUUM INTO '/data/backup.sqlite'\")"
+# 2. Copy the snapshot and the file contents to your machine
+kubectl -n file-mcp exec deployment/file-mcp -- tar -C /data -cf - backup.sqlite blobs > file-mcp-backup.tar
+# 3. Remove the snapshot from the volume
+kubectl -n file-mcp exec deployment/file-mcp -- rm /data/backup.sqlite
+# 4. The encryption key (only needed once, it never changes)
+kubectl -n file-mcp get secret file-mcp -o jsonpath='{.data.SETTINGS_ENCRYPTION_KEY}' | base64 -d > file-mcp-encryption-key.txt
+```
+
+The snapshot is consistent even while people keep working, and needs free space on the volume about the size of the database. File contents are stored by content hash and never modified, so copying `blobs/` right after the snapshot captures everything the snapshot refers to. Run these commands from a scheduled job with `kubectl` access, and keep several generations off the cluster.
+
+### Volume snapshots
+
+If your storage supports CSI `VolumeSnapshot`s or you use a tool such as Velero, take a crash-consistent snapshot while the server is stopped:
+
+```sh
+kubectl -n file-mcp scale deployment/file-mcp --replicas=0
+# take the snapshot of the PersistentVolumeClaim file-mcp with your tooling
+kubectl -n file-mcp scale deployment/file-mcp --replicas=1
+```
+
+## Restore
+
+### Into an existing installation
+
+This replaces all data on the volume with the backup.
+
+1. Stop the server:
+
+   ```sh
+   kubectl -n file-mcp scale deployment/file-mcp --replicas=0
+   kubectl -n file-mcp wait --for=delete pod -l app.kubernetes.io/instance=file-mcp --timeout=120s
+   ```
+
+2. Start a helper pod that mounts the data volume, as the same user as the server:
+
+   ```yaml file-mcp-restore.yaml
+   apiVersion: v1
+   kind: Pod
+   metadata:
+     name: file-mcp-restore
+   spec:
+     restartPolicy: Never
+     securityContext:
+       runAsUser: 1000
+       runAsGroup: 1000
+       fsGroup: 1000
+       runAsNonRoot: true
+       seccompProfile: { type: RuntimeDefault }
+     containers:
+       - name: restore
+         image: alpine:3.20
+         command: [sleep, "3600"]
+         securityContext:
+           allowPrivilegeEscalation: false
+           capabilities: { drop: [ALL] }
+         volumeMounts: [{ name: data, mountPath: /data }]
+     volumes:
+       - name: data
+         persistentVolumeClaim: { claimName: file-mcp }
+   ```
+
+   ```sh
+   kubectl -n file-mcp apply -f file-mcp-restore.yaml
+   kubectl -n file-mcp wait --for=condition=Ready pod/file-mcp-restore --timeout=180s
+   ```
+
+3. Replace the data with the backup. Remove only file-mcp's own files: the volume may contain other entries, such as `lost+found`.
+
+   ```sh
+   kubectl -n file-mcp exec -i file-mcp-restore -- sh -c 'cd /data && rm -rf file-mcp.sqlite file-mcp.sqlite-wal file-mcp.sqlite-shm blobs tmp uploads && tar -xf - && mv backup.sqlite file-mcp.sqlite' < file-mcp-backup.tar
+   ```
+
+4. Remove the helper and start the server:
+
+   ```sh
+   kubectl -n file-mcp delete pod file-mcp-restore
+   kubectl -n file-mcp scale deployment/file-mcp --replicas=1
+   kubectl -n file-mcp rollout status deployment/file-mcp
+   ```
+
+### Into a new cluster
+
+Create the Secret with the saved encryption key first, then install the chart pointing at it, and restore the data as above:
+
+```sh
+kubectl create namespace file-mcp
+kubectl -n file-mcp create secret generic file-mcp-keys \
+  --from-literal=SETTINGS_ENCRYPTION_KEY="$(cat file-mcp-encryption-key.txt)"
+helm install file-mcp file-mcp/file-mcp --version 0.1.5 --namespace file-mcp \
+  -f values.yaml --set secrets.existingSecret=file-mcp-keys
+```
+
+Install the same application version as the backup, or a newer one: newer versions upgrade the restored database when they start. If you restore without the original key, sign in with a password and enter the single sign-on client secret again under **Administration → Authentication**.
+
+## Storage
+
+Every version of every file takes space, and so do files in the trash until they are deleted (after 30 days by default). Identical content is stored only once.
+
+- **Usage per space** and **quotas**: **Administration → Storage**. Default quotas and limits: [Instance settings](/admin/settings).
+- **Free space on the volume**: `kubectl -n file-mcp exec deployment/file-mcp -- df -h /data`. Keep headroom for uploads in progress and for backup snapshots.
+- **Use less space**: keep fewer versions per file, shorten the trash period, empty trashes, or set quotas.
+
+### Expand the volume
+
+If the StorageClass allows volume expansion, raise `persistence.size` and upgrade. Most CSI drivers resize the filesystem while the server keeps running:
+
+```sh
+helm upgrade file-mcp file-mcp/file-mcp --version 0.1.5 --namespace file-mcp -f values.yaml --set persistence.size=200Gi
+kubectl -n file-mcp get pvc file-mcp                     # CAPACITY shows the new size
+```
+
+Volumes cannot shrink.
+
+## Recover administrator access
+
+If no administrator can sign in (a lost password while single sign-on is broken, or no administrator has a password), run the recovery command inside the pod:
+
+```sh
+kubectl -n file-mcp exec deployment/file-mcp -- bun server/auth/recover-admin.ts you@example.com
+```
+
+That account becomes an active administrator (it is created if it does not exist), its sessions end, and a temporary password is printed once. It has to be changed at the next sign-in. The recovery is recorded in the audit log as `user.recover`.
+
+## Resources and scaling
+
+file-mcp runs as exactly one pod: the database and file contents live on one ReadWriteOnce volume, and two servers must never share it. Scale vertically: the defaults (50m CPU and 128 MiB requested, 1 GiB memory limit) suit a small team. Give it more memory for many parallel uploads or when indexing large PDF and Office documents, and more CPU for heavy upload traffic.
+
+Because the Deployment uses the `Recreate` strategy, upgrades, configuration changes and node maintenance stop the old pod before the new one starts, a short interruption.
+
+## Uninstall
+
+```sh
+helm uninstall file-mcp --namespace file-mcp
+```
+
+The data volume and the Secret are **kept** (`helm.sh/resource-policy: keep`); installing again with the same release name picks them up. To delete all data permanently:
+
+```sh
+kubectl -n file-mcp delete pvc file-mcp
+kubectl -n file-mcp delete secret file-mcp
+```

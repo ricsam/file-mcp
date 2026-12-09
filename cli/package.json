@@ -1,0 +1,22 @@
+{
+  "name": "@ricsam/file-mcp",
+  "version": "0.1.0",
+  "description": "file-mcp CLI for humans and AI agents: sign in, upload, download, list, search and manage files, folders, versions, shares and groups on a file-mcp server.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ricsam/file-mcp.git",
+    "directory": "cli"
+  },
+  "homepage": "https://file-mcp.mintlify.site/guides/cli",
+  "bugs": { "url": "https://github.com/ricsam/file-mcp/issues" },
+  "keywords": ["file-mcp", "cli", "files", "storage", "mcp", "ai-agents"],
+  "engines": { "node": ">=22.14.0" },
+  "bin": { "file-mcp": "dist/file-mcp.mjs" },
+  "files": ["dist/file-mcp.mjs", "README.md", "LICENSE"],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}
